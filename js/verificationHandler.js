@@ -103,8 +103,13 @@ async function rateLimitedOperation(operation, maxRetries = 3) {
 // Check if user has permission to manage verifications
 async function checkManagerPermission(interaction, application) {
 	if (application && Array.isArray(application.managerrole) && application.managerrole.length > 0) {
-		const member = await interaction.guild.members.fetch(interaction.user.id);
-		const hasManagerRole = application.managerrole.some((role) => member.roles.cache.has(role));
+		const member =
+			interaction.member?.roles?.cache || Array.isArray(interaction.member?.roles)
+				? interaction.member
+				: await interaction.guild.members.fetch(interaction.user.id);
+		const hasManagerRole = member.roles.cache
+			? application.managerrole.some((role) => member.roles.cache.has(role))
+			: application.managerrole.some((role) => member.roles.includes(role));
 
 		if (!hasManagerRole) {
 			return {
@@ -361,7 +366,7 @@ async function sendWelcomeMessage(
 
 	const contextOptions = {
 		user,
-		member: interaction.guild.members.cache.get(user.id),
+		member: user.guild ? user : interaction.guild.members.cache.get(user.id),
 		interaction,
 		guild: interaction.guild,
 		verifiedRoles,
@@ -492,7 +497,7 @@ async function createThreadSummary(thread, client, status) {
 	const threadEmbed = new EmbedBuilder().setTitle("Thread Summary").setColor(color);
 
 	try {
-		const threadMessages = await thread.messages.fetch();
+		const threadMessages = await thread.messages.fetch({ cache: false });
 
 		if (threadMessages.size > 1) {
 			const messagesArray = Array.from(threadMessages.values())
@@ -555,7 +560,7 @@ async function withWebhookClient(application, channelId, options, callback) {
 async function resolveMessage(channel, messageId, cache) {
 	if (cache.has(messageId)) return cache.get(messageId);
 
-	const fetchOp = async () => channel.messages.fetch(messageId);
+	const fetchOp = async () => channel.messages.fetch({ message: messageId, cache: false });
 	try {
 		const message = await rateLimitedOperation(fetchOp);
 		await wait(300);
@@ -640,11 +645,30 @@ async function processLogMessages({
 			? guild.channels.cache.get(application.verifylogs)
 			: null;
 	const hasSeparateLogChannel = Boolean(logChannel);
+	const targetIds =
+		!hasSeparateLogChannel && interaction ? messageids.filter((id) => id !== interaction.message?.id) : messageids;
+	if (targetIds.length === 0) return;
 
-	const validIds = messageids.filter((id) => /^\d+$/.test(String(id)));
-	const newestId = validIds[validIds.length - 1];
-	const beforeId = newestId ? (BigInt(newestId) + 1n).toString() : undefined;
-	const fetchedMessages = await reviewChannel.messages.fetch({ limit: 100, before: beforeId });
+	const validIds = targetIds.filter((id) => /^\d+$/.test(String(id)));
+	const cachedMessages = new Map();
+	let uncachedCount = 0;
+
+	for (const id of validIds) {
+		const cached =
+			reviewChannel.messages.cache?.get(id) ??
+			(interaction?.message?.id === id && interaction.message.channelId === reviewChannel.id
+				? interaction.message
+				: null);
+		if (cached) cachedMessages.set(id, cached);
+		else uncachedCount++;
+	}
+
+	let fetchedMessages = cachedMessages;
+	if (uncachedCount > 1) {
+		const newestId = validIds[validIds.length - 1];
+		const beforeId = newestId ? (BigInt(newestId) + 1n).toString() : undefined;
+		fetchedMessages = await reviewChannel.messages.fetch({ limit: 100, before: beforeId, cache: false });
+	}
 
 	if (hasSeparateLogChannel) {
 		if (interaction) {
