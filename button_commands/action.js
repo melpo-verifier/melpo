@@ -1,6 +1,6 @@
 const { ButtonBuilder, ActionRowBuilder, MessageFlags } = require("discord.js");
 const { getApplicationByIdWithFallback } = require("../js/tempconfigfuncs.js"); //the fallback is temporary for migration since button ids aren't updated into the past.
-const { relinkAttachments } = require("../js/verificationHandler.js");
+const { checkManagerPermission, relinkAttachments } = require("../js/verificationHandler.js");
 
 module.exports = async ({ interaction, applicationId, context }) => {
 	await interaction.deferUpdate();
@@ -14,16 +14,12 @@ module.exports = async ({ interaction, applicationId, context }) => {
 	}
 
 	// Permission check
-	if (application && Array.isArray(application.managerrole) && application.managerrole.length > 0) {
-		const member = await interaction.guild.members.fetch(interaction.user.id);
-		const hasManagerRole = application.managerrole.some((role) => member.roles.cache.has(role));
-
-		if (!hasManagerRole) {
-			return interaction.followUp({
-				content: `You do not have permission to manage applications. You need one of the following roles: ${application.managerrole?.map((role) => `<@&${role}>`).join(", ")}`,
-				flags: MessageFlags.Ephemeral,
-			});
-		}
+	const permCheck = await checkManagerPermission(interaction, application);
+	if (!permCheck.allowed) {
+		return interaction.followUp({
+			content: permCheck.message,
+			flags: MessageFlags.Ephemeral,
+		});
 	}
 
 	const originalComponents = interaction.message.components;

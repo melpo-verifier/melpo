@@ -1,6 +1,6 @@
 const { ButtonBuilder, ActionRowBuilder, MessageFlags } = require("discord.js");
 const { getApplicationById } = require("../js/tempconfigfuncs.js");
-const { relinkAttachments } = require("../js/verificationHandler.js");
+const { checkManagerPermission, relinkAttachments } = require("../js/verificationHandler.js");
 
 module.exports = async ({ interaction, applicationId, context, userid }) => {
 	const applicantId = context?.[1] || userid || "";
@@ -33,16 +33,12 @@ module.exports = async ({ interaction, applicationId, context, userid }) => {
 		});
 	}
 
-	if (application && Array.isArray(application.managerrole) && application.managerrole.length > 0) {
-		const member = await interaction.guild.members.fetch(interaction.user.id);
-		const hasManagerRole = application.managerrole.some((role) => member.roles.cache.has(role));
-
-		if (!hasManagerRole) {
-			return interaction.reply({
-				content: `You do not have permission to manage applications. You need one of the following roles: ${application.managerrole?.map((role) => `<@&${role}>`).join(", ")}`,
-				flags: MessageFlags.Ephemeral,
-			});
-		}
+	const permCheck = await checkManagerPermission(interaction, application);
+	if (!permCheck.allowed) {
+		return interaction.reply({
+			content: permCheck.message,
+			flags: MessageFlags.Ephemeral,
+		});
 	}
 
 	if (interaction.message?.flags?.has(MessageFlags.IsComponentsV2)) {

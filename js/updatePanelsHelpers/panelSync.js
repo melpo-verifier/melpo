@@ -79,7 +79,7 @@ function buildPanelPayload(panelConfig, application, dependentApps) {
 
 // Scans recent messages to find existing panels
 async function findVerifyMessage(verifyChannelObj, botId, applicationId) {
-	const verificationMessages = await verifyChannelObj.messages.fetch({ limit: 50 }).catch(() => null);
+	const verificationMessages = await verifyChannelObj.messages.fetch({ limit: 50, cache: false }).catch(() => null);
 	if (!verificationMessages) return null;
 
 	const targetCustomIds = [`verifybutton_${applicationId}`, `verifyselect_${applicationId}`];

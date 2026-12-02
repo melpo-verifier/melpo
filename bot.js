@@ -4,7 +4,7 @@ Error.stackTraceLimit = 30; // (v8/chrome)Set stack limit to 5 to focus on perfo
 const console_hooks = require("./util/console_hooks.js"); // Component : Console class hooking functionality -mat
 const fs = require("node:fs"); // Library : Node js file system module.
 const path = require("node:path"); // Library : Node js path module.
-const { Client, IntentsBitField, Partials, PermissionsBitField, Options, Sweepers } = require("discord.js"); // Library : Discord.js library imports.
+const { Client, IntentsBitField, Options, Partials, PermissionsBitField } = require("discord.js"); // Library : Discord.js library imports.
 require("./util/env_manager.js").config(); // Component : .env parsing (invoking config callback for setup)
 const { updateBotJoins, updateBotLeaves } = require("./js/tempconfigfuncs.js"); //
 const {
@@ -33,9 +33,8 @@ const Sentry = require("@sentry/node");
 const { isPremiumServer } = require("./js/DBFunctions.js");
 const { scheduleAction } = require("./js/scheduler.js"); // Component : Scheduler for pending actions
 
-const SEVEN_DAYS_MS = 60 * 60 * 24 * 7 * 1000;
-const isRecentBotMessage = (message) =>
-	message.author?.id === message.client.user?.id && message.createdTimestamp > Date.now() - SEVEN_DAYS_MS;
+const BOT_MESSAGE_TTL_MS = 60 * 60 * 1000;
+const OTHER_MESSAGE_TTL_MS = 5 * 60 * 1000;
 
 if (process.argv.length > 2 && process.argv[2] === "sharded") {
 	console.log("sharded arrived!");
@@ -72,27 +71,30 @@ async function createBot(token) {
 		allowedMentions: { parse: ["users", "roles"], repliedUser: true },
 		sweepers: {
 			messages: {
-				interval: 3600,
-				filter: Sweepers.filterByLifetime({
-					lifetime: 7200,
-					excludeFromSweep: isRecentBotMessage,
-				}),
+				interval: 300,
+				filter: () => {
+					const now = Date.now();
+					return (message) => {
+						const timestamp = message.editedTimestamp ?? message.createdTimestamp;
+						if (!timestamp) return false;
+						const isBotOrWebhook = message.author?.id === message.client.user?.id || Boolean(message.webhookId);
+						const ttl = isBotOrWebhook ? BOT_MESSAGE_TTL_MS : OTHER_MESSAGE_TTL_MS;
+						return now - timestamp > ttl;
+					};
+				},
 			},
 		},
 		makeCache: Options.cacheWithLimits({
-			MessageManager: {
-				maxSize: 20,
-				keepOverLimit: isRecentBotMessage,
-			},
+			MessageManager: 20,
 			UserManager: {
 				maxSize: 5000,
 				keepOverLimit: (user) => user.id === user.client.user.id,
 			},
 			GuildMemberManager: {
-				maxSize: 250,
-				keepOverLimit: (member) => member.id === member.client.user.id,
+				maxSize: 150,
+				keepOverLimit: (member) => member.id === member.client.user?.id,
 			},
-			DMMessageManager: 15,
+			DMMessageManager: 5,
 			VoiceStateManager: 0,
 			GuildEmojiManager: 0,
 			GuildStickerManager: 0,
@@ -130,7 +132,7 @@ async function createBot(token) {
 		Sentry.init({
 			dsn: process.env.GLITCHTIP_DSN,
 			enableLogs: true,
-			tracesSampleRate: 1.0,
+			tracesSampleRate: 0,
 			autoSessionTracking: false,
 			sendDefaultPii: false,
 			integrations: [

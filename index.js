@@ -31,7 +31,7 @@ if (process.env.GLITCHTIP_DSN) {
 	Sentry.init({
 		dsn: process.env.GLITCHTIP_DSN,
 		enableLogs: true,
-		tracesSampleRate: 1.0,
+		tracesSampleRate: 0,
 		autoSessionTracking: false,
 		sendDefaultPii: false,
 		integrations: [
@@ -138,17 +138,15 @@ async function cleanupQuestionIds() {
 
 async function cleanupEmptyVerifications() {
 	try {
-		const verifications = await Verification.findAll();
-		let deletedCount = 0;
-
-		for (const verification of verifications) {
-			const guildVerifs = verification?.guildVerifications;
-
-			if (!guildVerifs || Object.keys(guildVerifs).length === 0 || guildVerifs === "{}") {
-				await verification.destroy();
-				deletedCount++;
-			}
-		}
+		const deletedCount = await Verification.destroy({
+			where: {
+				[Op.or]: [
+					{ guildVerifications: null },
+					{ guildVerifications: { [Op.eq]: {} } },
+					{ guildVerifications: { [Op.eq]: "{}" } },
+				],
+			},
+		});
 
 		console.log(`Cleaned up ${deletedCount} empty verification entries`);
 	} catch (error) {

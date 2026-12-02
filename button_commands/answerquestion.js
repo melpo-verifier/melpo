@@ -36,7 +36,7 @@ module.exports = async ({ interaction, client }) => {
 	const verificationMessageId = info.verificationMessageId;
 	const channelId = info.channelId;
 	const dmChannel = await user.createDM();
-	const message = await dmChannel.messages.fetch(info.interactionMessageId);
+	const message = interaction.message;
 
 	const applicationId = info.applicationId;
 
@@ -76,26 +76,43 @@ module.exports = async ({ interaction, client }) => {
 	const collectorFilter = (m) => m.author.id === user.id;
 	const messageCollector = dmChannel.createMessageCollector({
 		filter: collectorFilter,
+		time: 3_600_000,
 	});
 
 	const buttonFilter = (i) => i.customId === "cancel" && i.user.id === user.id;
 	const buttonCollector = dmChannel.createMessageComponentCollector({
+		message: sendanswer,
 		filter: buttonFilter,
+		time: 3_600_000,
 	});
 
 	buttonCollector.on("collect", async (i) => {
 		buttonCollector.stop("cancelled");
-		message.edit({ components: [confirmrow] });
+		messageCollector.stop("cancelled");
+		await message.edit({ components: [confirmrow] }).catch(() => {});
 		await QuestionId.create(questionIdData);
-		i.update({
+		await i.update({
 			content: "cancelled your answer",
 			components: [disabledcancelButton],
-		}).then(() => {
-			setTimeout(() => {
-				i.message.delete();
-			}, 5000);
 		});
-		messageCollector.stop("cancelled");
+		setTimeout(() => {
+			void i.message.delete().catch(() => {});
+		}, 5000);
+	});
+
+	messageCollector.on("end", async (_collected, reason) => {
+		if (!buttonCollector.ended) buttonCollector.stop(reason);
+		if (reason === "time") {
+			await message.edit({ components: [confirmrow] }).catch(() => {});
+			await QuestionId.create(questionIdData).catch(() => {});
+			await sendanswer
+				.edit({
+					content:
+						"This question prompt timed out after 1 hour. Click **Answer** button above again whenever you're ready to reply.",
+					components: [],
+				})
+				.catch(() => {});
+		}
 	});
 
 	const verificationChannelId = application.reviewchannel;
@@ -190,7 +207,7 @@ module.exports = async ({ interaction, client }) => {
 					if (verificationChannel) {
 						const { MessageFlags } = require("discord.js");
 
-						const threadChannel = await c.channels.fetch(threadchannelid).catch(() => null);
+						const threadChannel = threadchannelid ? await c.channels.fetch(threadchannelid).catch(() => null) : null;
 						if (threadChannel) {
 							await threadChannel.send({
 								flags: [MessageFlags.IsComponentsV2],

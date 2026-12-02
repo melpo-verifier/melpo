@@ -70,7 +70,13 @@ async function interpolateString(text, context = {}) {
 	if (result.toLowerCase().includes("{verifiedmembers}") && guild && context.verifiedRoles) {
 		let verifiedCount = 0;
 		try {
-			if (typeof guild.members?.fetch === "function") {
+			const roleCounts =
+				context.verifiedRoles.length === 1 && typeof guild.roles?.fetchMemberCounts === "function"
+					? await guild.roles.fetchMemberCounts().catch(() => null)
+					: null;
+			if (roleCounts) {
+				verifiedCount = roleCounts.get(context.verifiedRoles[0]) ?? 0;
+			} else if (typeof guild.members?.fetch === "function") {
 				const members = await guild.members.fetch();
 				verifiedCount = members.filter((m) => context.verifiedRoles.some((r) => m.roles?.cache?.has(r))).size;
 			}
