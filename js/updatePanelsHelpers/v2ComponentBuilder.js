@@ -67,7 +67,7 @@ function buildV2Button(btn, app) {
 	return button;
 }
 
-function buildV2SectionBlock(block, app) {
+function buildV2SectionBlock(block, app, context = {}) {
 	const acc = block.accessory;
 	if (!acc) return null;
 
@@ -80,7 +80,14 @@ function buildV2SectionBlock(block, app) {
 		if (!btn) return null;
 		section.setButtonAccessory(btn);
 	} else if (acc.type === "thumbnail") {
-		const url = resolveImage(acc.image).embedUrl;
+		let url;
+		if (acc.image === "serverIconUrl") {
+			url = context.guild?.iconURL?.({ extension: context.guild.icon?.startsWith("a_") ? "gif" : "png", size: 256 });
+		} else if (acc.image === "memberAvatar") {
+			url = context.member?.displayAvatarURL?.({ size: 256 }) ?? context.user?.displayAvatarURL?.({ size: 256 });
+		} else {
+			url = resolveImage(acc.image).embedUrl;
+		}
 		if (!url || !isValidUrl(url)) return null;
 		try {
 			section.setThumbnailAccessory(new ThumbnailBuilder({ media: { url } }));
@@ -138,7 +145,7 @@ function buildSelectMenuRow(block, app) {
 	return new ActionRowBuilder().addComponents(menu);
 }
 
-function buildBlock(block, app) {
+function buildBlock(block, app, context) {
 	switch (block.type) {
 		case "text":
 			return block.content ? new TextDisplayBuilder().setContent(String(block.content)) : null;
@@ -150,7 +157,7 @@ function buildBlock(block, app) {
 
 		case "section":
 			return (
-				buildV2SectionBlock(block, app) ||
+				buildV2SectionBlock(block, app, context) ||
 				(block.content ? new TextDisplayBuilder().setContent(String(block.content)) : null)
 			);
 
@@ -175,8 +182,8 @@ function buildBlock(block, app) {
 	}
 }
 
-function appendBlockToContainer(container, block, app) {
-	const built = buildBlock(block, app);
+function appendBlockToContainer(container, block, app, context) {
+	const built = buildBlock(block, app, context);
 	if (!built) return;
 
 	const target = container.components ?? container;
@@ -187,8 +194,8 @@ function appendBlockToContainer(container, block, app) {
 	}
 }
 
-function appendBlockToMessage(components, block, app) {
-	const built = buildBlock(block, app);
+function appendBlockToMessage(components, block, app, context) {
+	const built = buildBlock(block, app, context);
 	if (!built) return;
 
 	if (Array.isArray(built)) {
@@ -198,7 +205,7 @@ function appendBlockToMessage(components, block, app) {
 	}
 }
 
-function buildV2Components(panelConfig, application) {
+function buildV2Components(panelConfig, application, context = {}) {
 	const components = [];
 	const blocks = Array.isArray(panelConfig.blocks) ? panelConfig.blocks : [];
 
@@ -206,21 +213,24 @@ function buildV2Components(panelConfig, application) {
 		if (block.type === "container") {
 			const container = new ContainerBuilder();
 			if (!block.hideBorder && block.accentColor) {
-				if (!block.accentColor) return null;
-
-				const colorInt = resolveColor(block.accentColor);
-
-				if (colorInt !== null) container.setAccentColor(colorInt);
+				try {
+					const colorInt = resolveColor(block.accentColor);
+					if (colorInt !== null) container.setAccentColor(colorInt);
+				} catch {
+					// Ignore invalid color
+				}
 			}
 
 			const childBlocks = Array.isArray(block.blocks) ? block.blocks : [];
 			for (const child of childBlocks) {
-				appendBlockToContainer(container, child, application);
+				appendBlockToContainer(container, child, application, context);
 			}
 
-			components.push(container);
+			if (container.components.length > 0) {
+				components.push(container);
+			}
 		} else {
-			appendBlockToMessage(components, block, application);
+			appendBlockToMessage(components, block, application, context);
 		}
 	}
 

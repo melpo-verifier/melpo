@@ -9,8 +9,9 @@ const {
 } = require("discord.js");
 const { GuildWebhook } = require("../../dbObjects.js");
 const { decryptData } = require("../DBFunctions.js");
-const { buildV2Components, resolveButtonStyle } = require("./v2ComponentBuilder.js");
+const { resolveButtonStyle } = require("./v2ComponentBuilder.js");
 const { messageNeedsUpdate, hasCustomId } = require("./messageComparator.js");
+const { formatCustomMessage } = require("../messageHelper.js");
 const { resolveImage } = require("../imageUtils.js");
 
 const DEFAULT_EMBED_COLOR = "#3f7ff1";
@@ -41,15 +42,15 @@ function buildRowForApplication(app, dependentApps = [], panelConfig = null) {
 	);
 }
 
-function buildPanelPayload(panelConfig, application, dependentApps) {
+async function buildPanelPayload(panelConfig, application, dependentApps, guild = null) {
 	const isV2 = panelConfig.format === "v2" || Array.isArray(panelConfig.blocks);
 
 	if (isV2) {
-		const v2Components = buildV2Components(panelConfig, application);
+		const formatted = await formatCustomMessage(panelConfig, { guild, application });
 		return {
 			isV2: true,
-			sendPayload: { components: v2Components, flags: MessageFlags.IsComponentsV2 },
-			renderContext: { isV2: true, v2Components },
+			sendPayload: formatted,
+			renderContext: { isV2: true, v2Components: formatted.components },
 		};
 	}
 
@@ -208,8 +209,14 @@ async function sendOrUpdateMessage({
 	botId,
 	panelConfig = {},
 	appNeedsWebhookUpdate = false,
+	guild = null,
 }) {
-	const panelContext = buildPanelPayload(panelConfig, application, dependentApps);
+	const panelContext = await buildPanelPayload(
+		panelConfig,
+		application,
+		dependentApps,
+		guild || verifyChannelObj?.guild || null,
+	);
 
 	// If branding is enabled, attempt via guild webhook
 	if (application.branding_enabled === true) {
@@ -278,6 +285,7 @@ async function syncSingleApplication(guild, botId, application, dependentApps = 
 		botId,
 		panelConfig: rawEmbedConfig,
 		appNeedsWebhookUpdate,
+		guild,
 	});
 
 	if (result.messageId && result.messageId !== application.verifymessage_id) {

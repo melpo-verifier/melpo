@@ -409,8 +409,10 @@ async function sendWelcomeMessage(
 async function sendVerifyDM(user, application, interaction, verifiedRoles, reason = null, modname = null) {
 	if (!application.verifymessage) return;
 
+	const member = user?.guild ? user : interaction?.guild?.members?.cache?.get(user?.id) || null;
 	const payload = await formatCustomMessage(application.verifymessage, {
 		user,
+		member,
 		interaction,
 		guild: interaction.guild,
 		verifiedRoles,
@@ -433,13 +435,17 @@ async function sendVerifyDM(user, application, interaction, verifiedRoles, reaso
 }
 
 // Send denial DM to user
-async function sendDenyDM(modname, user, application, guildName, reason = null) {
+async function sendDenyDM(modname, user, application, guildOrName, reason = null) {
 	const config = application?.denymessage || def_embeds.verify_dm_deny;
+	const guild = typeof guildOrName === "string" ? { name: guildOrName } : guildOrName;
+	const member = user?.guild ? user : null;
+	const userObj = user?.user || user;
 
 	const payload = await formatCustomMessage(config, {
-		user,
+		user: userObj,
+		member,
 		modname,
-		guild: { name: guildName },
+		guild,
 		appName: application.name,
 		reason,
 		application,
@@ -449,7 +455,7 @@ async function sendDenyDM(modname, user, application, guildName, reason = null) 
 	if (!payload) return;
 
 	try {
-		await user.send(payload);
+		await userObj.send(payload);
 		return { success: true };
 	} catch (error) {
 		if (error.code === 50007 || error.code === 50278) return { success: false, dmDisabled: true };
@@ -458,22 +464,26 @@ async function sendDenyDM(modname, user, application, guildName, reason = null) 
 }
 
 // Send kick DM to user
-async function sendKickDM(modname, user, application, guildName, reason = null) {
+async function sendKickDM(modname, user, application, guildOrName, reason = null) {
 	if (typeof modname !== "string" && typeof user === "string") {
 		// Legacy 3-argument call: sendKickDM(user, guildName, reason)
 		reason = application || null;
-		guildName = user;
+		guildOrName = user;
 		user = modname;
 		application = null;
 		modname = "Automated Action";
 	}
 
 	const config = application?.kickmessage || def_embeds.verify_dm_kick;
+	const guild = typeof guildOrName === "string" ? { name: guildOrName } : guildOrName;
+	const member = user?.guild ? user : null;
+	const userObj = user?.user || user;
 
 	const payload = await formatCustomMessage(config, {
-		user,
+		user: userObj,
+		member,
 		modname,
-		guild: { name: guildName },
+		guild,
 		appName: application?.name,
 		reason,
 		application,
@@ -483,7 +493,7 @@ async function sendKickDM(modname, user, application, guildName, reason = null) 
 	if (!payload) return;
 
 	try {
-		await user.send(payload);
+		await userObj.send(payload);
 		return { success: true };
 	} catch (error) {
 		if (error.code === 50007 || error.code === 50278) return { success: false, dmDisabled: true };
@@ -1183,7 +1193,7 @@ async function denyUser(interaction, client, application, user, reason = null) {
 		await cleanupVerificationData(verification, interaction.guild.id, user.id, application.id);
 
 	// Send denial DM
-	const dmResult = await sendDenyDM(interaction.user.username, user, application, interaction.guild.name, reason);
+	const dmResult = await sendDenyDM(interaction.user.username, user, application, interaction.guild, reason);
 
 	if (!interaction.isChatInputCommand()) {
 		if (dmResult.dmDisabled) {
@@ -1235,7 +1245,7 @@ async function kickUser(interaction, client, application, user, reason = null) {
 		});
 	}
 
-	const dmResult = await sendKickDM(interaction.user.username, userObj, application, interaction.guild.name, reason);
+	const dmResult = await sendKickDM(interaction.user.username, member, application, interaction.guild, reason);
 
 	const auditReason = (
 		reason ? `Kicked by ${interaction.user.username}: ${reason}` : `Kicked by ${interaction.user.username}`

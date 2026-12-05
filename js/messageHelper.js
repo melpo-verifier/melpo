@@ -125,11 +125,18 @@ async function formatCustomMessage(config, context = {}) {
 			if (block.accessory?.label && typeof block.accessory.label === "string") {
 				block.accessory.label = await interpolateString(block.accessory.label, context);
 			}
+			if (block.accessory?.url && typeof block.accessory.url === "string") {
+				block.accessory.url = await interpolateString(block.accessory.url, context);
+			}
 
-			if (Array.isArray(block.buttons)) {
-				for (const btn of block.buttons) {
+			for (const list of [block.buttons, block.components]) {
+				if (!Array.isArray(list)) continue;
+				for (const btn of list) {
 					if (btn.label && typeof btn.label === "string") {
 						btn.label = await interpolateString(btn.label, context);
+					}
+					if (btn.url && typeof btn.url === "string") {
+						btn.url = await interpolateString(btn.url, context);
 					}
 				}
 			}
@@ -196,18 +203,16 @@ async function formatCustomMessage(config, context = {}) {
 		}
 
 		const v2PayloadConfig = { ...config, blocks: clonedBlocks };
-		const v2Components = buildV2Components(v2PayloadConfig, context.application);
+		const v2Components = buildV2Components(v2PayloadConfig, context.application, {
+			guild: context.guild || context.interaction?.guild || null,
+			member: context.member || null,
+			user: context.user || context.member?.user || null,
+		});
 
-		const result = {
+		return {
 			components: v2Components,
 			flags: MessageFlags.IsComponentsV2,
 		};
-
-		if (config.content) {
-			result.content = await interpolateString(config.content, context);
-		}
-
-		return result;
 	}
 
 	// EMBED
