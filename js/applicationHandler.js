@@ -282,6 +282,7 @@ async function handleApplicationStart({ interaction, client, applicationId }) {
 
 			const payload = await formatCustomMessage(application.startmessage, {
 				user,
+				member: interaction.member || interaction.guild?.members?.cache?.get(user.id) || null,
 				interaction,
 				guild: interaction.guild,
 				appName,
@@ -778,6 +779,7 @@ async function processVerificationResult(
 
 			const payload = await formatCustomMessage(finishmessage, {
 				user,
+				member: interaction.member || interaction.guild?.members?.cache?.get(user.id) || null,
 				interaction,
 				guild: interaction.guild,
 				appName,
@@ -974,9 +976,9 @@ async function processVerificationResult(
 					}
 				}
 
-				await sendDenyDM("Automated Action", user, application, interaction.guild.name, actionReason);
+				await sendDenyDM("Automated Action", member, application, interaction.guild, actionReason);
 			} else if (reason === "kick") {
-				await sendKickDM("Automated Action", user, application, interaction.guild.name, actionReason);
+				await sendKickDM("Automated Action", member, application, interaction.guild, actionReason);
 				if (member.kickable) {
 					const auditReason = (
 						actionReason ? `Auto-kicked during application: ${actionReason}` : "Auto-kicked during application"

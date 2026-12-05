@@ -168,6 +168,11 @@ async function cleanupLeftServers() {
 					continue;
 				}
 
+				const [applications, tempApplications] = await Promise.all([
+					Application.findAll({ where: { server_id: guildId } }),
+					TempApplication.findAll({ where: { server_id: guildId } }),
+				]);
+
 				await sequelize.transaction(async (t) => {
 					await TempApplication.destroy({ where: { server_id: guildId }, transaction: t });
 					await Application.destroy({ where: { server_id: guildId }, transaction: t });
@@ -177,6 +182,13 @@ async function cleanupLeftServers() {
 					await PendingActions.destroy({ where: { guildId }, transaction: t });
 					await config.destroy({ transaction: t });
 				});
+
+				try {
+					const { purgeServerImages } = require("./js/customizationImages.js");
+					await purgeServerImages(guildId, [...applications, ...tempApplications]);
+				} catch (r2Error) {
+					console.error(`Failed to purge R2 images for left server ${guildId}:`, r2Error);
+				}
 				deleted++;
 			} catch (guildError) {
 				console.error(`Failed to cleanup left server ${guildId}:`, guildError);

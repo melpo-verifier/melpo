@@ -224,11 +224,90 @@ async function purgeOldImages({ serverId, appName, section, keepKey, filter = "a
 	}
 }
 
+const IMAGE_FIELDS = [
+	"verifychannelembed",
+	"startmessage",
+	"finishmessage",
+	"verifymessage",
+	"denymessage",
+	"kickmessage",
+	"verificationwelcomemessage",
+];
+
+function collectR2Keys(fieldData) {
+	if (!fieldData) return [];
+
+	const keys = [];
+	const stack = [fieldData];
+
+	while (stack.length > 0) {
+		const node = stack.pop();
+		if (!node) continue;
+
+		const imageKey = getImageKey(node.image);
+		const thumbKey = getImageKey(node.accessory?.image);
+		if (imageKey) keys.push(imageKey);
+		if (thumbKey) keys.push(thumbKey);
+
+		if (Array.isArray(node.blocks)) {
+			stack.push(...node.blocks);
+		}
+	}
+
+	return keys;
+}
+
+async function purgeServerImages(serverId, records = []) {
+	if (!serverId) return;
+
+	const keySet = new Set();
+	const serverObjects = await listObjectsForPrefix(`${PREFIX_ROOT}/${serverId}/`);
+	for (const obj of serverObjects) {
+		if (obj?.Key) keySet.add(obj.Key);
+	}
+
+	for (const record of records) {
+		if (!record) continue;
+		const avatarKey = getImageKey(record.custom_avatar_url);
+		if (avatarKey) keySet.add(avatarKey);
+
+		for (const field of IMAGE_FIELDS) {
+			for (const key of collectR2Keys(record[field])) {
+				keySet.add(key);
+			}
+		}
+	}
+
+	const keysToDelete = [...keySet];
+	if (keysToDelete.length === 0) return;
+
+	const chunks = [];
+	for (let i = 0; i < keysToDelete.length; i += 1000) {
+		chunks.push(keysToDelete.slice(i, i + 1000));
+	}
+
+	console.log(`Purging ${keysToDelete.length} R2 customization images for server ${serverId}`);
+
+	for (const chunk of chunks) {
+		await r2Client.send(
+			new DeleteObjectsCommand({
+				Bucket: BUCKET,
+				Delete: {
+					Objects: chunk.map((Key) => ({ Key })),
+					Quiet: true,
+				},
+			}),
+		);
+	}
+}
+
 module.exports = {
 	uploadCustomizationImage,
 	promoteCustomizationImage,
 	deleteImage,
 	purgeOldImages,
+	purgeServerImages,
+	collectR2Keys,
 	isR2ImageResource,
 	getPublicUrl,
 	sanitizeAppName,
