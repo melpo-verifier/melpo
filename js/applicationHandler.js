@@ -633,10 +633,38 @@ async function processVerificationResult(
 	shouldNotifyLogs = true,
 ) {
 	if (reason === "completed" || reason === "kick" || reason === "deny" || reason === "verify") {
+		user = user || interaction.user;
+
+		let member = null;
+		try {
+			member = await interaction.guild.members.fetch({ user: user.id, force: true });
+		} catch (error) {
+			if (error.code !== 10007) throw error;
+		}
+
+		if (!member) {
+			if (sessionId) {
+				await Submissions.destroy({ where: { message_id: sessionId } }).catch((err) =>
+					console.error("Error clearing canceled application progress:", err),
+				);
+			}
+
+			if (dmChannel) {
+				const cancelEmbed = new EmbedBuilder()
+					.setTitle("Application Canceled")
+					.setDescription("Your application was not submitted because you are no longer in the server.")
+					.setColor("#ff0000");
+
+				await dmChannel.send({ embeds: [cancelEmbed] }).catch((err) => {
+					if (err.code === 50007 || err.code === 50278) return;
+					console.error(`Failed to send cancellation DM to user ${user.id}:`, err);
+				});
+			}
+			return;
+		}
+
 		// Process collected responses and send to verification review channel
 		await updateVerifications().catch((err) => console.error("Failed to update verifications:", err));
-
-		user = user || interaction.user;
 
 		const durationString = startedAt ? formatDuration(Date.now() - startedAt) : null;
 		const isAutoAction = reason === "kick" || reason === "deny" || reason === "verify";
@@ -771,15 +799,12 @@ async function processVerificationResult(
 			}
 
 			if (application.pendingrole && Array.isArray(application.pendingrole) && application.pendingrole.length > 0) {
-				const member = await interaction.guild.members.fetch(user.id).catch(() => null);
-				if (member) {
-					await applyRoles(member, application.pendingrole, null, interaction);
-				}
+				await applyRoles(member, application.pendingrole, null, interaction);
 			}
 
 			const payload = await formatCustomMessage(finishmessage, {
 				user,
-				member: interaction.member || interaction.guild?.members?.cache?.get(user.id) || null,
+				member,
 				interaction,
 				guild: interaction.guild,
 				appName,
@@ -805,13 +830,6 @@ async function processVerificationResult(
 				}).catch((err) => console.error(`Failed to cancel pending kick for user ${user.id}:`, err));
 			}
 		} else {
-			let member;
-			try {
-				member = await interaction.guild.members.fetch(user.id);
-			} catch {
-				member = { user, id: user.id, displayAvatarURL: user.displayAvatarURL.bind(user) };
-			}
-
 			if (reason === "verify") {
 				const branchRoles = new Set();
 				if (await isPremiumServer(interaction.guild.id)) {
